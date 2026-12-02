@@ -1,0 +1,41 @@
+# Keeps the bundled addon trustworthy: only the addon workflow commits it, and it must speak the module's IPC version.
+name: ref-guard
+
+on:
+  push:
+  pull_request:
+
+permissions: {}
+
+jobs:
+  hand-edited:
+    if: github.event_name == 'pull_request' || github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Check the bundled addon wasn't changed by hand
+        env:
+          BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then exit 0; fi
+          if git diff --quiet "$BEFORE" HEAD -- BhudLens-Module/ref/BhudLens.dll; then exit 0; fi
+          echo "::error::BhudLens-Module/ref/BhudLens.dll was changed by hand (local Debug builds rewrite it). Revert it with: git checkout origin/main -- BhudLens-Module/ref/BhudLens.dll. The addon workflow updates it when you release the addon."
+          exit 1
+
+  ipc-match:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check the bundled addon speaks this IPC version
+        shell: pwsh
+        run: |
+          $ipc      = [regex]::Match((Get-Content BhudLens-Addon/include/bhudlens_ipc.h -Raw), 'IPC_VERSION\s+=\s+(\d+)').Groups[1].Value
+          $comments = (Get-Item BhudLens-Module/ref/BhudLens.dll).VersionInfo.Comments
+          if ($comments -ne "BhudLens IPC $ipc") {
+            "::error::The bundled addon is '$comments' but the source is at IPC $ipc. Release the addon (Actions > addon > Run workflow) before releasing the module."
+            exit 1
+          }

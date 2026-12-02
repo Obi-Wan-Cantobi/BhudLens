@@ -1,0 +1,9 @@
+# Build output (BlishHUD packs the whole output folder into the .bhm)
+bin/
+obj/
+/BhudLens-Addon/build/
+.vs/
+*.user
+
+# Local launch profiles (machine-specific paths)
+launchSettings.json

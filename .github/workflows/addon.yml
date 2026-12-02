@@ -1,0 +1,112 @@
+# Run by hand (Actions > addon > Run workflow) to release the addon: builds it once with the version given, publishes it
+# as a release and bundles that exact DLL with the module.
+# The module's .bhm (built by SSRD's bhm-builder) never compiles the addon: MSVC builds aren't byte-identical, and the
+# installer compares addons by hash, so rebuilding per module release would push an addon update every time.
+name: addon
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Addon version (major.minor.patch), higher than the last addon release
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: addon
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Check version
+        id: version
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
+          REF:     ${{ github.ref }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          if ($env:REF -ne 'refs/heads/main') { throw 'Addon releases are made from main.' }
+
+          $version = $env:VERSION.Trim().TrimStart('v')
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "'$env:VERSION' isn't a major.minor.patch version." }
+
+          # The installer keeps an installed addon with a higher version, so versions must only go up.
+          $latest = git tag --list 'addon-v*' |
+                    ForEach-Object { [version]($_ -replace '^addon-v', '') } |
+                    Sort-Object -Descending |
+                    Select-Object -First 1
+          if ($latest -and [version]$version -le $latest) { throw "$version isn't higher than the last addon release ($latest)." }
+
+          $ipc = [regex]::Match((Get-Content BhudLens-Addon/include/bhudlens_ipc.h -Raw), 'IPC_VERSION\s+=\s+(\d+)').Groups[1].Value
+
+          "version=$version"      >> $env:GITHUB_OUTPUT
+          "ipc=$ipc"              >> $env:GITHUB_OUTPUT
+          "tag=addon-v$version"   >> $env:GITHUB_OUTPUT
+
+      - name: Build
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          IPC:     ${{ steps.version.outputs.ipc }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+
+          $cmakeLists = 'BhudLens-Addon/CMakeLists.txt'
+          $content    = Get-Content $cmakeLists -Raw
+          if ($content -notmatch 'project\(BhudLens VERSION \d+\.\d+\.\d+') { throw "Could not find the addon version in $cmakeLists." }
+          [IO.File]::WriteAllText((Resolve-Path $cmakeLists), ($content -replace 'project\(BhudLens VERSION \d+\.\d+\.\d+', "project(BhudLens VERSION $env:VERSION"))
+
+          cmake -S BhudLens-Addon -B BhudLens-Addon/build -G "Visual Studio 17 2022" -A x64
+          cmake --build BhudLens-Addon/build --config Release
+
+          $info = (Get-Item BhudLens-Addon/build/Release/BhudLens.dll).VersionInfo
+          if ($info.Comments    -ne "BhudLens IPC $env:IPC") { throw "Unexpected IPC tag in the built addon: $($info.Comments)" }
+          if ($info.FileVersion -ne $env:VERSION)           { throw "Unexpected version in the built addon: $($info.FileVersion)" }
+
+      - name: Bundle with the module
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          IPC:     ${{ steps.version.outputs.ipc }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          Copy-Item BhudLens-Addon/build/Release/BhudLens.dll BhudLens-Module/ref/BhudLens.dll -Force
+
+          git config user.name  'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add BhudLens-Module/ref/BhudLens.dll BhudLens-Addon/CMakeLists.txt
+          git commit -m "Release addon $env:VERSION (IPC $env:IPC)"
+
+          # Nothing else may land on main while the release is built; if it did, the release would bundle stale sources.
+          git push origin HEAD:main
+
+      - name: Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION:  ${{ steps.version.outputs.version }}
+          IPC:      ${{ steps.version.outputs.ipc }}
+          TAG:      ${{ steps.version.outputs.tag }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $sha = git rev-parse HEAD
+          gh release create $env:TAG `
+            BhudLens-Addon/build/Release/BhudLens.dll `
+            BhudLens-Addon/build/Release/BhudLens.pdb `
+            --target $sha `
+            --title "BhudLens addon $env:VERSION" `
+            --notes "BhudLens addon $env:VERSION, IPC $env:IPC. This is the DLL bundled with the BhudLens module from commit $sha onwards; the module installs it for you."

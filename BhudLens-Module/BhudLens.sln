@@ -1,0 +1,25 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.14.37906.3 d17.14
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BhudLens", "BhudLens.csproj", "{F967C1B9-4A1C-EDD4-1E74-D2C111F32450}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{F967C1B9-4A1C-EDD4-1E74-D2C111F32450}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F967C1B9-4A1C-EDD4-1E74-D2C111F32450}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F967C1B9-4A1C-EDD4-1E74-D2C111F32450}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F967C1B9-4A1C-EDD4-1E74-D2C111F32450}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {EE9F730E-6A6A-4DBC-B1E0-BE593212BD8C}
+	EndGlobalSection
+EndGlobal

@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net481</TargetFramework>
+    <LangVersion>8.0</LangVersion>
+    <PlatformTarget>x64</PlatformTarget>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>BhudLens</RootNamespace>
+    <AssemblyName>BhudLens</AssemblyName>
+    <Version>0.1.0</Version>
+    <Authors>Obi Wan Cantobi</Authors>
+    <Company>Obi Wan Cantobi</Company>
+    <Copyright>Copyright (C) 2026 Obi Wan Cantobi</Copyright>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BlishHUD" Version="1.3.0" ExcludeAssets="runtime;analyzers" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Shaders\DepthSeed.hlsl" LogicalName="BhudLens.Shaders.DepthSeed.hlsl" />
+    <EmbeddedResource Include="Shaders\ContentDepth.hlsl" LogicalName="BhudLens.Shaders.ContentDepth.hlsl" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="System.ComponentModel.Composition" />
+    <Reference Include="System.Windows.Forms" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <!-- Release builds (and SSRD's bhm-builder) bundle the addon the addon workflow committed to ref/. -->
+    <BuildAddon Condition="'$(BuildAddon)' == '' and '$(Configuration)' == 'Debug' and '$(CI)' != 'true'">true</BuildAddon>
+    <CMakeExe Condition="'$(CMakeExe)' == ''">cmake</CMakeExe>
+    <AddonSourceDir>$(MSBuildProjectDirectory)\..\BhudLens-Addon</AddonSourceDir>
+    <AddonBuildDir>$(AddonSourceDir)\build</AddonBuildDir>
+    <AddonConfiguration Condition="'$(Configuration)' == 'Debug'">Debug</AddonConfiguration>
+    <AddonConfiguration Condition="'$(Configuration)' != 'Debug'">Release</AddonConfiguration>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <UpToDateCheckInput Include="$(AddonSourceDir)\CMakeLists.txt;$(AddonSourceDir)\src\**\*;$(AddonSourceDir)\include\**\*;$(AddonSourceDir)\shaders\**\*" />
+  </ItemGroup>
+
+  <Target Name="BuildAddon" BeforeTargets="BeforeBuild" Condition="'$(BuildAddon)' == 'true'">
+    <Exec Condition="!Exists('$(AddonBuildDir)\CMakeCache.txt')" Command="&quot;$(CMakeExe)&quot; -S &quot;$(AddonSourceDir)&quot; -B &quot;$(AddonBuildDir)&quot; -A x64" />
+    <Exec Command="&quot;$(CMakeExe)&quot; --build &quot;$(AddonBuildDir)&quot; --config $(AddonConfiguration)" />
+    <Copy SourceFiles="$(AddonBuildDir)\$(AddonConfiguration)\BhudLens.dll" DestinationFolder="$(MSBuildProjectDirectory)\ref" />
+  </Target>
+
+</Project>
