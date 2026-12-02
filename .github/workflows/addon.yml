@@ -106,7 +106,6 @@ jobs:
           $sha = git rev-parse HEAD
           gh release create $env:TAG `
             BhudLens-Addon/build/Release/BhudLens.dll `
-            BhudLens-Addon/build/Release/BhudLens.pdb `
             --target $sha `
             --title "BhudLens addon $env:VERSION" `
             --notes "BhudLens addon $env:VERSION, IPC $env:IPC. This is the DLL bundled with the BhudLens module from commit $sha onwards; the module installs it for you."
