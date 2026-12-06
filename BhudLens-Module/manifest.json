@@ -1,6 +1,6 @@
 {
   "name": "BhudLens",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "namespace": "obiwancantobi.bhudlens",
   "package": "BhudLens.dll",
   "manifest_version": 1,
