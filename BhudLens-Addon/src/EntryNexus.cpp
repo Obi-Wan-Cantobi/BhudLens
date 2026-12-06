@@ -33,7 +33,7 @@ namespace {
             g_api->GUI_Deregister(&NexusRender);
         }
 
-        bhudlens::Addon::Instance().Unload();
+        bhudlens::Addon::Instance().Unload(bhudlens::HOST_NEXUS);
         g_api = nullptr;
     }
 

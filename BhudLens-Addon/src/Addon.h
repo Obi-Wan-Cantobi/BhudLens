@@ -22,7 +22,7 @@ namespace bhudlens {
         static Addon& Instance();
 
         bool Load(void* swapChain, Host host, LogCallback log);
-        void Unload();
+        void Unload(Host host);
 
         void Render();
 

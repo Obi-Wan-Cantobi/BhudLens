@@ -46,10 +46,7 @@ namespace {
     }
 
     void ArcdpsRelease() {
-        auto& addon = bhudlens::Addon::Instance();
-        if (addon.IsLoaded()) {
-            addon.Unload();
-        }
+        bhudlens::Addon::Instance().Unload(bhudlens::HOST_ARCDPS);
     }
 
 }

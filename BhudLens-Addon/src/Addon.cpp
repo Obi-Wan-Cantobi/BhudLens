@@ -39,6 +39,7 @@ namespace bhudlens {
             Log("BhudLens is already loaded by another host. This copy will stay inactive.");
             if (_guard != nullptr) CloseHandle(_guard);
             _guard = nullptr;
+            _host  = HOST_NONE;
             return false;
         }
 
@@ -46,7 +47,7 @@ namespace bhudlens {
          || FAILED(static_cast<IUnknown*>(swapChain)->QueryInterface(IID_PPV_ARGS(&_swapChain)))
          || FAILED(_swapChain->GetDevice(IID_PPV_ARGS(&_device)))) {
             Log("BhudLens requires the DirectX 11 swapchain.");
-            Unload();
+            Unload(host);
             return false;
         }
 
@@ -54,13 +55,13 @@ namespace bhudlens {
 
         if (!_compositor.Initialize(_device.Get())) {
             Log("Failed to create compositor resources.");
-            Unload();
+            Unload(host);
             return false;
         }
 
         if (!_ipc.Open(_device.Get(), host)) {
             Log("Failed to open the BhudLens shared block.");
-            Unload();
+            Unload(host);
             return false;
         }
 
@@ -75,7 +76,11 @@ namespace bhudlens {
         return true;
     }
 
-    void Addon::Unload() {
+    // Nexus and ArcDps can load this same module when ArcDps sits in Nexus' addons folder. The host whose Load was refused
+    // still calls its release, which must not tear down the other host's running instance.
+    void Addon::Unload(Host host) {
+        if (host != _host) return;
+
         if (_goodRenderSlot != nullptr) {
             good_render::unsubscribe(*_goodRenderSlot);
             _goodRenderSlot = nullptr;
@@ -97,6 +102,7 @@ namespace bhudlens {
         }
 
         _loaded = false;
+        _host   = HOST_NONE;
     }
 
     void Addon::OnMoment(const good_render::Moment* moment) {
