@@ -124,8 +124,12 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           $sha = git rev-parse HEAD
+
+          # Nexus ignores prereleases, so users only get the addon once the release is promoted (after the module bundling
+          # it is live), and never run an addon newer than the module they have.
           gh release create $env:TAG `
             BhudLens-Addon/build/Release/BhudLens.dll `
+            --prerelease `
             --target $sha `
             --title "BhudLens addon $env:VERSION" `
-            --notes "BhudLens addon $env:VERSION, IPC $env:IPC. This is the DLL bundled with the BhudLens module from commit $sha onwards; the module installs it for you, and Raidcore Nexus updates to it automatically."
+            --notes "BhudLens addon $env:VERSION, IPC $env:IPC. This is the DLL bundled with the BhudLens module from commit $sha onwards; the module installs it for you, and Raidcore Nexus updates to it automatically once this is no longer a prerelease."
