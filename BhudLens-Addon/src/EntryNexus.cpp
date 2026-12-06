@@ -49,8 +49,9 @@ extern "C" __declspec(dllexport) AddonDefinition_t* GetAddonDef() {
     g_definition.Load        = &NexusLoad;
     g_definition.Unload      = &NexusUnload;
     g_definition.Flags       = AF_None;
-    g_definition.Provider    = UP_None;
-    g_definition.UpdateLink  = nullptr;
+    // Nexus installs the highest release whose tag is a plain version (v1.2.3) above ours, taking its first .dll asset.
+    g_definition.Provider    = UP_GitHub;
+    g_definition.UpdateLink  = "https://github.com/Obi-Wan-Cantobi/BhudLens";
 
     return &g_definition;
 }

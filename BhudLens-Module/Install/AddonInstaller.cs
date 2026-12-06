@@ -153,21 +153,28 @@ namespace BhudLens.Install {
                 result.TargetPath = Path.Combine(loader.SearchDirectories[0], loader.Kind == AddonLoader.Nexus ? NEXUS_FILE_NAME : ARCDPS_FILE_NAME);
             }
 
-            result.Extras = environment.Copies.Where(copy => !string.Equals(copy.Path, result.TargetPath, StringComparison.OrdinalIgnoreCase)).ToList();
+            // Nexus updates the addon from its releases, so a copy with a newer protocol means this module is behind: it's
+            // never disabled or replaced, the module has to be updated instead.
+            result.Extras = environment.Copies.Where(copy => !string.Equals(copy.Path, result.TargetPath, StringComparison.OrdinalIgnoreCase)
+                                                          && !IsNewer(copy)).ToList();
 
             if (result.TargetPath == null) {
                 result.State = InstallState.NoLoader;
+            } else if (environment.Copies.Any(IsNewer)) {
+                result.State = InstallState.IncompatibleNewer;
             } else if (installed == null) {
                 result.State = InstallState.NotInstalled;
             } else if (_bundled != null && installed.Hash == _bundled.Hash) {
                 result.State = InstallState.UpToDate;
-            } else if (installed.IpcVersion > IpcConstants.IPC_VERSION) {
-                result.State = InstallState.IncompatibleNewer;
             } else if (IsOutdated(installed)) {
                 result.State = InstallState.Outdated;
             } else {
                 result.State = InstallState.UpToDate;
             }
+        }
+
+        private static bool IsNewer(DllInfo copy) {
+            return copy.IpcVersion > IpcConstants.IPC_VERSION;
         }
 
         // An addon speaking this module's protocol with a higher version is a compatible newer build, so it's kept.
@@ -189,6 +196,11 @@ namespace BhudLens.Install {
 
             if (this.TargetPath == null) {
                 message = "Neither Raidcore Nexus nor ArcDps was found in the Guild Wars 2 directory.";
+                return false;
+            }
+
+            if (this.State == InstallState.IncompatibleNewer) {
+                message = "A newer addon is installed. Update BhudLens in Blish HUD's module settings instead.";
                 return false;
             }
 

@@ -325,11 +325,15 @@ namespace BhudLens {
         internal InstallAction GetInstallAction() {
             if (_installer == null) return InstallAction.Waiting;
 
+            // Nexus keeps the addon updated from its releases, so a newer protocol means this module is behind. Installing
+            // the bundled addon over it would be a downgrade that Nexus undoes on its next update check.
+            if (_mismatchedVersion > IpcConstants.IPC_VERSION) return InstallAction.UpdateModule;
+
             switch (_installer.State) {
                 case InstallState.NoLoader:          return InstallAction.NoLoader;
                 case InstallState.NotInstalled:      return InstallAction.Install;
                 case InstallState.Outdated:          return InstallAction.Update;
-                case InstallState.IncompatibleNewer: return InstallAction.InstallCompatible;
+                case InstallState.IncompatibleNewer: return InstallAction.UpdateModule;
                 case InstallState.UpToDate:
                     return this.IsRestartRequired ? InstallAction.CloseGame : InstallAction.UpToDate;
                 default: return InstallAction.Waiting;
@@ -355,7 +359,6 @@ namespace BhudLens {
             switch (GetInstallAction()) {
                 case InstallAction.Install:
                 case InstallAction.Update:
-                case InstallAction.InstallCompatible:
                     _installer.Install(out message);
                     break;
                 case InstallAction.CloseGame:
@@ -401,8 +404,8 @@ namespace BhudLens {
                     return installed == bundled
                         ? "The installed addon is from an older build of BhudLens."
                         : $"Update available: {installed} to {bundled}.";
-                case InstallAction.InstallCompatible:
-                    return $"The installed addon ({installed}) needs a newer version of this module. Update BhudLens in Blish HUD, or install the addon bundled with this module ({bundled}).";
+                case InstallAction.UpdateModule:
+                    return $"The installed addon{(installed == null ? "" : $" ({installed})")} is newer than this module supports. Update BhudLens in Blish HUD's module settings, then restart Blish HUD.";
                 case InstallAction.CloseGame:
                     return "Restart Guild Wars 2 to load the installed addon.";
                 case InstallAction.UpToDate:
@@ -441,7 +444,7 @@ namespace BhudLens {
             if (!BlishInternals.IsSupported) return new FeatureStatus(NAME, IndicatorState.Warning,  "This version of Blish HUD isn't supported.");
             if (_block == null)              return new FeatureStatus(NAME, IndicatorState.Inactive, "Waiting for Guild Wars 2.");
 
-            if (_mismatchedVersion > IpcConstants.IPC_VERSION) return new FeatureStatus(NAME, IndicatorState.Warning, "The addon running in Guild Wars 2 is newer than this module. Update the module.");
+            if (_mismatchedVersion > IpcConstants.IPC_VERSION) return new FeatureStatus(NAME, IndicatorState.Warning, "The addon running in Guild Wars 2 is newer than this module. Update BhudLens in Blish HUD's module settings, then restart Blish HUD.");
             if (_mismatchedVersion != 0)                       return new FeatureStatus(NAME, IndicatorState.Warning, "An older addon is running in Guild Wars 2. Update it below, then restart Guild Wars 2.");
 
             if (!connected) return new FeatureStatus(NAME, IndicatorState.Inactive, "The addon isn't running in Guild Wars 2. Install it below and load it with Raidcore Nexus or ArcDps.");

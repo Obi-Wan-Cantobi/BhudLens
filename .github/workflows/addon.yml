@@ -1,15 +1,20 @@
-# Run by hand (Actions > addon > Run workflow) to release the addon: builds it once with the version given, publishes it
-# as a release and bundles that exact DLL with the module.
+# Releases the addon whenever its sources change on main (bumping the patch version), or by hand (Actions > addon > Run
+# workflow) with a chosen version: builds it once, publishes it as a release and bundles that exact DLL with the module.
+# The release commit is pushed with the workflow's token, which doesn't trigger workflows, so it doesn't release again. Nexus updates installed addons from these releases (v* tags,
+# first .dll asset), so the releases of this repo must stay addon-only.
 # The module's .bhm (built by SSRD's bhm-builder) never compiles the addon: MSVC builds aren't byte-identical, and the
 # installer compares addons by hash, so rebuilding per module release would push an addon update every time.
 name: addon
 
 on:
+  push:
+    branches: [main]
+    paths: ['BhudLens-Addon/**']
   workflow_dispatch:
     inputs:
       version:
-        description: Addon version (major.minor.patch), higher than the last addon release
-        required: true
+        description: Addon version (major.minor.patch), higher than the last addon release. Empty bumps the patch version.
+        required: false
 
 permissions:
   contents: write
@@ -38,21 +43,28 @@ jobs:
 
           if ($env:REF -ne 'refs/heads/main') { throw 'Addon releases are made from main.' }
 
-          $version = $env:VERSION.Trim().TrimStart('v')
-          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "'$env:VERSION' isn't a major.minor.patch version." }
-
-          # The installer keeps an installed addon with a higher version, so versions must only go up.
-          $latest = git tag --list 'addon-v*' |
-                    ForEach-Object { [version]($_ -replace '^addon-v', '') } |
+          # Nexus and the module's installer both keep an installed addon with a higher version, so versions must only go up.
+          # Nexus only reads tags that are a plain version; addon-v* is the scheme before Nexus updates were enabled.
+          $latest = git tag --list 'v*' 'addon-v*' |
+                    Where-Object { $_ -match '^(addon-)?v\d+\.\d+\.\d+$' } |
+                    ForEach-Object { [version]($_ -replace '^(addon-)?v', '') } |
                     Sort-Object -Descending |
                     Select-Object -First 1
+
+          $version = "$env:VERSION".Trim().TrimStart('v')
+          if (-not $version) {
+            if (-not $latest) { throw 'There is no addon release to bump yet; run the workflow by hand with a version.' }
+            $version = "$($latest.Major).$($latest.Minor).$($latest.Build + 1)"
+          }
+
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "'$env:VERSION' isn't a major.minor.patch version." }
           if ($latest -and [version]$version -le $latest) { throw "$version isn't higher than the last addon release ($latest)." }
 
           $ipc = [regex]::Match((Get-Content BhudLens-Addon/include/bhudlens_ipc.h -Raw), 'IPC_VERSION\s+=\s+(\d+)').Groups[1].Value
 
           "version=$version"      >> $env:GITHUB_OUTPUT
           "ipc=$ipc"              >> $env:GITHUB_OUTPUT
-          "tag=addon-v$version"   >> $env:GITHUB_OUTPUT
+          "tag=v$version"         >> $env:GITHUB_OUTPUT
 
       - name: Build
         shell: pwsh
@@ -83,14 +95,22 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
+
+          # main may have moved since this run's commit (including a previous release's commit, when runs were queued), so
+          # the release commit is made on top of it. If the new commits changed the addon, the run they triggered is queued
+          # behind this one and releases them.
+          git fetch origin main
+          git reset --hard origin/main
+
+          $cmakeLists = 'BhudLens-Addon/CMakeLists.txt'
+          $content    = Get-Content $cmakeLists -Raw
+          [IO.File]::WriteAllText((Resolve-Path $cmakeLists), ($content -replace 'project\(BhudLens VERSION \d+\.\d+\.\d+', "project(BhudLens VERSION $env:VERSION"))
           Copy-Item BhudLens-Addon/build/Release/BhudLens.dll BhudLens-Module/ref/BhudLens.dll -Force
 
           git config user.name  'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add BhudLens-Module/ref/BhudLens.dll BhudLens-Addon/CMakeLists.txt
           git commit -m "Release addon $env:VERSION (IPC $env:IPC)"
-
-          # Nothing else may land on main while the release is built; if it did, the release would bundle stale sources.
           git push origin HEAD:main
 
       - name: Release
@@ -108,4 +128,4 @@ jobs:
             BhudLens-Addon/build/Release/BhudLens.dll `
             --target $sha `
             --title "BhudLens addon $env:VERSION" `
-            --notes "BhudLens addon $env:VERSION, IPC $env:IPC. This is the DLL bundled with the BhudLens module from commit $sha onwards; the module installs it for you."
+            --notes "BhudLens addon $env:VERSION, IPC $env:IPC. This is the DLL bundled with the BhudLens module from commit $sha onwards; the module installs it for you, and Raidcore Nexus updates to it automatically."

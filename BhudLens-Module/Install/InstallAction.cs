@@ -4,7 +4,7 @@ namespace BhudLens.Install {
         NoLoader,
         Install,
         Update,
-        InstallCompatible,
+        UpdateModule,
         CloseGame,
         UpToDate
     }

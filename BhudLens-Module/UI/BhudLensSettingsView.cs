@@ -126,7 +126,7 @@ namespace BhudLens.UI {
             var action = _module.GetInstallAction();
 
             _installButton.Text    = GetButtonText(action);
-            _installButton.Enabled = action != InstallAction.Waiting && action != InstallAction.NoLoader && action != InstallAction.UpToDate;
+            _installButton.Enabled = action != InstallAction.Waiting && action != InstallAction.NoLoader && action != InstallAction.UpdateModule && action != InstallAction.UpToDate;
             _installLabel.Text     = string.IsNullOrEmpty(_lastMessage) ? _module.GetInstallText() : _lastMessage;
 
             _lastMessage = null;
@@ -159,7 +159,7 @@ namespace BhudLens.UI {
                 case InstallAction.NoLoader:          return "No Addon Loader Found";
                 case InstallAction.Install:           return "Install Addon";
                 case InstallAction.Update:            return "Update Addon";
-                case InstallAction.InstallCompatible: return "Install Compatible Addon";
+                case InstallAction.UpdateModule:      return "Module Update Required";
                 case InstallAction.CloseGame:         return "Close Guild Wars 2";
                 case InstallAction.UpToDate:          return "Addon Up to Date";
                 default:                              return "Waiting for Guild Wars 2";
