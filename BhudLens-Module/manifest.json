@@ -4,7 +4,7 @@
   "namespace": "obiwancantobi.bhudlens",
   "package": "BhudLens.dll",
   "manifest_version": 1,
-  "description": "Renders Blish HUD directly inside Guild Wars 2 through a Nexus or ArcDps addon, with optional gw2-good-render support for drawing markers and trails behind the game's UI.",
+  "description": "Renders Blish HUD directly inside Guild Wars 2 through a Raidcore Nexus addon, with optional gw2-good-render support for drawing markers and trails behind the game's UI.",
   "dependencies": {
     "bh.blishhud": "^1.2.0"
   },

@@ -21,19 +21,20 @@ namespace bhudlens {
     public:
         static Addon& Instance();
 
-        bool Load(void* swapChain, Host host, LogCallback log);
-        void Unload(Host host);
+        bool Load(void* swapChain, LogCallback log);
+        void Unload();
 
         void Render();
 
         void SetDataLinkGetter(DataLinkGet dataLinkGet) { _dataLinkGet = dataLinkGet; }
 
-        bool IsLoaded() const { return _loaded; }
-
         void Log(const char* format, ...);
 
     private:
         static void OnMoment(const good_render::Moment* moment);
+
+        bool Initialize();
+        void Teardown();
 
         void HandleMoment(const good_render::Moment* moment);
         void PollRealTime();
@@ -41,10 +42,11 @@ namespace bhudlens {
         void PublishDepth(const good_render::Moment* moment);
         bool DrawLayer(Layer layer, ID3D11DeviceContext* context, ID3D11RenderTargetView* target, UINT width, UINT height, const good_render::Moment* moment = nullptr);
 
-        bool        _loaded = false;
-        Host        _host   = HOST_NONE;
-        LogCallback _log    = nullptr;
-        HANDLE      _guard  = nullptr;
+        std::atomic<bool>  _loaded{ false };
+        std::atomic<bool>  _failed{ false };
+        std::atomic<void*> _pendingSwapChain{ nullptr };
+        LogCallback        _log   = nullptr;
+        HANDLE             _guard = nullptr;
 
         ComPtr<IDXGISwapChain>      _swapChain;
         ComPtr<ID3D11Device>        _device;

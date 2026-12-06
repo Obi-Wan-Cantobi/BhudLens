@@ -156,7 +156,7 @@ namespace BhudLens.UI {
 
         private static string GetButtonText(InstallAction action) {
             switch (action) {
-                case InstallAction.NoLoader:          return "No Addon Loader Found";
+                case InstallAction.NoLoader:          return "Raidcore Nexus Not Found";
                 case InstallAction.Install:           return "Install Addon";
                 case InstallAction.Update:            return "Update Addon";
                 case InstallAction.UpdateModule:      return "Module Update Required";

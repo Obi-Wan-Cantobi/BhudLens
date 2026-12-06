@@ -26,28 +26,43 @@ namespace bhudlens {
         _log(buffer);
     }
 
-    bool Addon::Load(void* swapChain, Host host, LogCallback log) {
-        if (_loaded) return false;
+    // Nexus calls Load from its loader thread while the game may still be creating its resources, so Load only records
+    // the swapchain; everything touching D3D happens in the first render callback, on the render thread.
+    bool Addon::Load(void* swapChain, LogCallback log) {
+        if (swapChain == nullptr) return false;
 
-        _log  = log;
-        _host = host;
+        _log = log;
+        _failed.store(false);
+        _pendingSwapChain.store(swapChain);
 
+        Log("Loaded; starting on the first frame.");
+
+        return true;
+    }
+
+    bool Addon::Initialize() {
+        if (_failed.load()) return false;
+
+        void* swapChain = _pendingSwapChain.load();
+        if (swapChain == nullptr) return false;
+
+        // Another copy of the DLL under another file name may already be active in this process.
         wchar_t guardName[64]{};
         swprintf_s(guardName, L"Local\\BhudLens.Addon.%lu", GetCurrentProcessId());
         _guard = CreateMutexW(nullptr, FALSE, guardName);
         if (_guard == nullptr || GetLastError() == ERROR_ALREADY_EXISTS) {
-            Log("BhudLens is already loaded by another host. This copy will stay inactive.");
+            Log("Another copy of BhudLens is already active. This copy will stay inactive.");
             if (_guard != nullptr) CloseHandle(_guard);
             _guard = nullptr;
-            _host  = HOST_NONE;
+            _failed.store(true);
             return false;
         }
 
-        if (swapChain == nullptr
-         || FAILED(static_cast<IUnknown*>(swapChain)->QueryInterface(IID_PPV_ARGS(&_swapChain)))
+        if (FAILED(static_cast<IUnknown*>(swapChain)->QueryInterface(IID_PPV_ARGS(&_swapChain)))
          || FAILED(_swapChain->GetDevice(IID_PPV_ARGS(&_device)))) {
             Log("BhudLens requires the DirectX 11 swapchain.");
-            Unload(host);
+            Teardown();
+            _failed.store(true);
             return false;
         }
 
@@ -55,13 +70,15 @@ namespace bhudlens {
 
         if (!_compositor.Initialize(_device.Get())) {
             Log("Failed to create compositor resources.");
-            Unload(host);
+            Teardown();
+            _failed.store(true);
             return false;
         }
 
-        if (!_ipc.Open(_device.Get(), host)) {
+        if (!_ipc.Open(_device.Get(), HOST_NEXUS)) {
             Log("Failed to open the BhudLens shared block.");
-            Unload(host);
+            Teardown();
+            _failed.store(true);
             return false;
         }
 
@@ -70,16 +87,21 @@ namespace bhudlens {
             _goodRenderSlot = good_render::subscribe(*_goodRender.block, &Addon::OnMoment, GOOD_RENDER_ORDER);
         }
 
-        _loaded = true;
-        Log("BhudLens loaded (%s).", host == HOST_NEXUS ? "Nexus" : "ArcDps");
+        _loaded.store(true);
+        Log("Initialized.");
 
         return true;
     }
 
-    // Nexus and ArcDps can load this same module when ArcDps sits in Nexus' addons folder. The host whose Load was refused
-    // still calls its release, which must not tear down the other host's running instance.
-    void Addon::Unload(Host host) {
-        if (host != _host) return;
+    void Addon::Unload() {
+        _pendingSwapChain.store(nullptr);
+        _failed.store(false);
+
+        Teardown();
+    }
+
+    void Addon::Teardown() {
+        _loaded.store(false);
 
         if (_goodRenderSlot != nullptr) {
             good_render::unsubscribe(*_goodRenderSlot);
@@ -100,14 +122,11 @@ namespace bhudlens {
             CloseHandle(_guard);
             _guard = nullptr;
         }
-
-        _loaded = false;
-        _host   = HOST_NONE;
     }
 
     void Addon::OnMoment(const good_render::Moment* moment) {
         Addon& addon = Instance();
-        if (addon._loaded) {
+        if (addon._loaded.load()) {
             addon.HandleMoment(moment);
         }
     }
@@ -234,7 +253,7 @@ namespace bhudlens {
     }
 
     void Addon::Render() {
-        if (!_loaded) return;
+        if (!_loaded.load() && !Initialize()) return;
 
         _ipc.Tick();
 

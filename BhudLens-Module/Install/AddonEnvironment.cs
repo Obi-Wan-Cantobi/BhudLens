@@ -8,22 +8,9 @@ using Microsoft.Win32;
 
 namespace BhudLens.Install {
 
-    internal enum AddonLoader {
-        None,
-        Nexus,
-        ArcDps
-    }
-
-    internal sealed class LoaderInfo {
-
-        public AddonLoader Kind              { get; set; }
-        public string      Path              { get; set; }
-        public string[]    SearchDirectories { get; set; }
-
-    }
-
-    // Where the loaders are, which directories they load addons from, and every copy of the BhudLens addon in them.
-    // Load locations follow https://github.com/cheahjs/gw2-addon-setup-debug.
+    // Where Raidcore Nexus is, the directory it loads addons from, and every copy of the BhudLens addon a loader could
+    // pick up, including ones installed for ArcDps by earlier versions. Proxy locations follow
+    // https://github.com/cheahjs/gw2-addon-setup-debug.
     internal sealed class AddonEnvironment {
 
         private static readonly Logger Logger = Logger.GetLogger<AddonEnvironment>();
@@ -32,13 +19,13 @@ namespace BhudLens.Install {
 
         public string GameDirectory { get; private set; }
 
-        public List<LoaderInfo> Loaders { get; } = new List<LoaderInfo>();
-        public List<DllInfo>    Copies  { get; } = new List<DllInfo>();
+        public string NexusPath { get; private set; }
+
+        public string AddonsDirectory => this.NexusPath == null ? null : Path.Combine(Path.GetDirectoryName(this.NexusPath), "addons");
+
+        public List<DllInfo> Copies { get; } = new List<DllInfo>();
 
         public HashSet<string> LoadedModules { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        public LoaderInfo Nexus  => this.Loaders.FirstOrDefault(loader => loader.Kind == AddonLoader.Nexus);
-        public LoaderInfo ArcDps => this.Loaders.FirstOrDefault(loader => loader.Kind == AddonLoader.ArcDps);
 
         public bool IsLoaded(DllInfo dll) => this.LoadedModules.Contains(dll.Path);
 
@@ -47,7 +34,7 @@ namespace BhudLens.Install {
             if (environment.GameDirectory == null) return environment;
 
             environment.ReadLoadedModules();
-            environment.FindLoaders();
+            environment.FindNexus();
             environment.FindCopies();
 
             return environment;
@@ -92,7 +79,7 @@ namespace BhudLens.Install {
             }
         }
 
-        private void FindLoaders() {
+        private void FindNexus() {
             var candidates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             foreach (string name in ProxyNames) {
@@ -112,32 +99,22 @@ namespace BhudLens.Install {
             }
 
             foreach (string candidate in candidates.Where(File.Exists)) {
-                var dll = DllInspector.Inspect(candidate);
-                if (dll == null) continue;
-
-                string directory = Path.GetDirectoryName(candidate);
-
-                if (dll.IsNexus && this.Nexus == null) {
-                    this.Loaders.Add(new LoaderInfo() {
-                        Kind              = AddonLoader.Nexus,
-                        Path              = candidate,
-                        SearchDirectories = new[] { Path.Combine(directory, "addons") }
-                    });
-                } else if (dll.IsArcDps && this.ArcDps == null) {
-                    this.Loaders.Add(new LoaderInfo() {
-                        Kind              = AddonLoader.ArcDps,
-                        Path              = candidate,
-                        SearchDirectories = new[] { directory, this.GameDirectory, Path.Combine(this.GameDirectory, "bin64") }.Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
-                    });
+                if (DllInspector.Inspect(candidate)?.IsNexus == true) {
+                    this.NexusPath = candidate;
+                    return;
                 }
             }
         }
 
+        // The game root and bin64 are where ArcDps loaded the copies earlier versions installed for it.
         private void FindCopies() {
-            var directories = this.Loaders.SelectMany(loader => loader.SearchDirectories)
-                                          .Append(Path.Combine(this.GameDirectory, "addons"))
-                                          .Append(this.GameDirectory)
-                                          .Distinct(StringComparer.OrdinalIgnoreCase);
+            var directories = new[] {
+                                  this.AddonsDirectory,
+                                  Path.Combine(this.GameDirectory, "addons"),
+                                  this.GameDirectory,
+                                  Path.Combine(this.GameDirectory, "bin64")
+                              }.Where(directory => directory != null)
+                               .Distinct(StringComparer.OrdinalIgnoreCase);
 
             var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -159,18 +136,6 @@ namespace BhudLens.Install {
                     this.Copies.Add(dll);
                 }
             }
-        }
-
-        public AddonLoader GetLoaderFor(DllInfo dll) {
-            string directory = Path.GetDirectoryName(dll.Path);
-
-            foreach (var loader in this.Loaders) {
-                if (loader.SearchDirectories.Contains(directory, StringComparer.OrdinalIgnoreCase)) {
-                    return loader.Kind;
-                }
-            }
-
-            return AddonLoader.None;
         }
 
         private static bool IsBhudLensProduct(string path) {

@@ -23,7 +23,7 @@ namespace {
 
         bhudlens::Addon::Instance().SetDataLinkGetter(api->DataLink_Get);
 
-        if (bhudlens::Addon::Instance().Load(api->SwapChain, bhudlens::HOST_NEXUS, &NexusLog)) {
+        if (bhudlens::Addon::Instance().Load(api->SwapChain, &NexusLog)) {
             g_api->GUI_Register(RT_Render, &NexusRender);
         }
     }
@@ -33,7 +33,7 @@ namespace {
             g_api->GUI_Deregister(&NexusRender);
         }
 
-        bhudlens::Addon::Instance().Unload(bhudlens::HOST_NEXUS);
+        bhudlens::Addon::Instance().Unload();
         g_api = nullptr;
     }
 

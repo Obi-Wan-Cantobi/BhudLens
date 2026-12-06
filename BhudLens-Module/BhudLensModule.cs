@@ -390,16 +390,15 @@ namespace BhudLens {
         internal string GetInstallText() {
             if (_installer == null) return "";
 
-            string loader    = _installer.Loader == AddonLoader.Nexus ? "Raidcore Nexus" : "ArcDps";
             string target    = _installer.GetRelativePath(_installer.TargetPath);
             string installed = _installer.Installed?.FileVersion.ToString(3);
             string bundled   = _installer.BundledVersion?.ToString(3);
 
             switch (GetInstallAction()) {
                 case InstallAction.NoLoader:
-                    return "Install Raidcore Nexus (recommended) or ArcDps to use BhudLens.";
+                    return "Install Raidcore Nexus to use BhudLens.";
                 case InstallAction.Install:
-                    return $"Installs to {target} for {loader}.";
+                    return $"Installs to {target} for Raidcore Nexus.";
                 case InstallAction.Update:
                     return installed == bundled
                         ? "The installed addon is from an older build of BhudLens."
@@ -409,7 +408,7 @@ namespace BhudLens {
                 case InstallAction.CloseGame:
                     return "Restart Guild Wars 2 to load the installed addon.";
                 case InstallAction.UpToDate:
-                    return $"Installed for {loader}: {target}";
+                    return $"Installed for Raidcore Nexus: {target}";
                 default:
                     return "";
             }
@@ -434,7 +433,7 @@ namespace BhudLens {
                                      : new FeatureStatus("gw2-good-render", IndicatorState.Inactive, "Not detected. Install the gw2-good-render Nexus addon to draw markers and trails under the game's UI and hide them behind terrain."),
 
                 _realTimeAvailable ? new FeatureStatus("RTAPI", IndicatorState.Active,   _realTimeSetting.Value ? "Connected. Blish HUD and its modules use the game's real-time camera and character position." : "Connected, but Use RTAPI Positions is disabled.")
-                                   : new FeatureStatus("RTAPI", IndicatorState.Inactive, _block?.AddonHost == AddonHost.ArcDps ? "Not available with ArcDps. RTAPI requires Raidcore Nexus." : "Not detected. Install the RTAPI Nexus addon for real-time camera and character positions.")
+                                   : new FeatureStatus("RTAPI", IndicatorState.Inactive, "Not detected. Install the RTAPI Nexus addon for real-time camera and character positions.")
             };
         }
 
@@ -447,10 +446,10 @@ namespace BhudLens {
             if (_mismatchedVersion > IpcConstants.IPC_VERSION) return new FeatureStatus(NAME, IndicatorState.Warning, "The addon running in Guild Wars 2 is newer than this module. Update BhudLens in Blish HUD's module settings, then restart Blish HUD.");
             if (_mismatchedVersion != 0)                       return new FeatureStatus(NAME, IndicatorState.Warning, "An older addon is running in Guild Wars 2. Update it below, then restart Guild Wars 2.");
 
-            if (!connected) return new FeatureStatus(NAME, IndicatorState.Inactive, "The addon isn't running in Guild Wars 2. Install it below and load it with Raidcore Nexus or ArcDps.");
+            if (!connected) return new FeatureStatus(NAME, IndicatorState.Inactive, "The addon isn't running in Guild Wars 2. Install it below and enable it in Raidcore Nexus.");
 
             uint version = _block.AddonVersion;
-            return new FeatureStatus(NAME, IndicatorState.Active, $"Connected to BhudLens {version >> 16}.{(version >> 8) & 0xFF}.{version & 0xFF} through {(_block.AddonHost == AddonHost.Nexus ? "Raidcore Nexus" : "ArcDps")}.");
+            return new FeatureStatus(NAME, IndicatorState.Active, $"Connected to BhudLens {version >> 16}.{(version >> 8) & 0xFF}.{version & 0xFF}.");
         }
 
         private FeatureStatus GetRenderingStatus(bool connected) {
@@ -473,7 +472,6 @@ namespace BhudLens {
             public readonly bool          Connected;
             public readonly uint          MismatchedVersion;
             public readonly uint          AddonVersion;
-            public readonly AddonHost     AddonHost;
             public readonly bool          Enabled;
             public readonly bool          Hidden;
             public readonly bool          GoodRender;
@@ -489,7 +487,6 @@ namespace BhudLens {
                 this.Connected         = block != null && block.IsAddonAlive;
                 this.MismatchedVersion = module._mismatchedVersion;
                 this.AddonVersion      = this.Connected ? block.AddonVersion : 0;
-                this.AddonHost         = block?.AddonHost ?? default;
                 this.Enabled           = module._enabledSetting.Value;
                 this.Hidden            = module._visibility.IsHidden;
                 this.GoodRender        = module._goodRenderAvailable;
@@ -504,7 +501,6 @@ namespace BhudLens {
                     && this.Connected         == other.Connected
                     && this.MismatchedVersion == other.MismatchedVersion
                     && this.AddonVersion      == other.AddonVersion
-                    && this.AddonHost         == other.AddonHost
                     && this.Enabled           == other.Enabled
                     && this.Hidden            == other.Hidden
                     && this.GoodRender        == other.GoodRender

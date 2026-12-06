@@ -63,7 +63,6 @@ configure_file(src/Version.rc.in ${GENERATED_DIR}/Version.rc @ONLY)
 add_library(BhudLens SHARED
     src/Addon.cpp
     src/Compositor.cpp
-    src/EntryArcdps.cpp
     src/EntryNexus.cpp
     src/IpcClient.cpp
     src/StateBackup.cpp

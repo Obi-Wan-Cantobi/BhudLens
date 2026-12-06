@@ -19,8 +19,9 @@ namespace BhudLens.Install {
         public uint            BuildStamp  { get; set; }
         public bool            IsNexus     { get; set; }
 
-        public bool IsArcDps     => this.Exports.Contains("e0");
         public bool IsD3D11Proxy => this.Exports.Contains("D3D11CreateDevice");
+
+        // Earlier versions also built ArcDps extensions (get_init_addr); those copies are found so they can be disabled.
         public bool IsBhudLens   => string.Equals(this.ProductName, "BhudLens", StringComparison.Ordinal)
                                  && (this.Exports.Contains("GetAddonDef") || this.Exports.Contains("get_init_addr"));
 

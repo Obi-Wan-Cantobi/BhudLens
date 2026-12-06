@@ -24,8 +24,7 @@ namespace BhudLens.Install {
         private static readonly Logger Logger = Logger.GetLogger<AddonInstaller>();
 
         private const string ADDON_REF_PATH     = "BhudLens.dll";
-        private const string NEXUS_FILE_NAME    = "BhudLens.dll";
-        private const string ARCDPS_FILE_NAME   = "arcdps_bhudlens.dll";
+        private const string ADDON_FILE_NAME    = "BhudLens.dll";
         private const string REPLACED_EXTENSION = ".old";
 
         // A scan's results are published together, so the main thread never sees half of one.
@@ -33,7 +32,6 @@ namespace BhudLens.Install {
 
             public AddonEnvironment       Environment;
             public InstallState           State;
-            public AddonLoader            Loader;
             public string                 TargetPath;
             public DllInfo                Installed;
             public IReadOnlyList<DllInfo> Extras = Array.Empty<DllInfo>();
@@ -54,7 +52,6 @@ namespace BhudLens.Install {
         public AddonEnvironment Environment => _result.Environment;
 
         public InstallState State      => _result.State;
-        public AddonLoader  Loader     => _result.Loader;
         public string       TargetPath => _result.TargetPath;
         public DllInfo      Installed  => _result.Installed;
 
@@ -137,30 +134,25 @@ namespace BhudLens.Install {
                 CleanupReplaced(copy.Path);
             }
 
-            // Nexus is preferred: gw2-good-render and RTAPI both need it.
-            var loader = environment.Nexus ?? environment.ArcDps;
-
-            // The copy the game has loaded is the one to manage, wherever it is; then one the chosen loader would load.
-            var installed = environment.Copies.FirstOrDefault(environment.IsLoaded)
-                         ?? environment.Copies.FirstOrDefault(copy => loader != null && environment.GetLoaderFor(copy) == loader.Kind);
-
-            if (installed != null) {
-                result.Installed  = installed;
-                result.TargetPath = installed.Path;
-                result.Loader     = environment.GetLoaderFor(installed);
-            } else if (loader != null) {
-                result.Loader     = loader.Kind;
-                result.TargetPath = Path.Combine(loader.SearchDirectories[0], loader.Kind == AddonLoader.Nexus ? NEXUS_FILE_NAME : ARCDPS_FILE_NAME);
+            // No copy is disabled while Nexus isn't found: it may only have been missed.
+            if (environment.AddonsDirectory == null) {
+                result.State = InstallState.NoLoader;
+                return;
             }
 
-            // Nexus updates the addon from its releases, so a copy with a newer protocol means this module is behind: it's
-            // never disabled or replaced, the module has to be updated instead.
+            string targetPath = Path.Combine(environment.AddonsDirectory, ADDON_FILE_NAME);
+            var    installed  = environment.Copies.FirstOrDefault(copy => string.Equals(copy.Path, targetPath, StringComparison.OrdinalIgnoreCase));
+
+            result.TargetPath = targetPath;
+            result.Installed  = installed;
+
+            // Any other copy (another name in the addons folder, or one installed for ArcDps by earlier versions) is
+            // disabled. Nexus updates the addon from its releases, so a copy with a newer protocol means this module is
+            // behind: it's never disabled or replaced, the module has to be updated instead.
             result.Extras = environment.Copies.Where(copy => !string.Equals(copy.Path, result.TargetPath, StringComparison.OrdinalIgnoreCase)
                                                           && !IsNewer(copy)).ToList();
 
-            if (result.TargetPath == null) {
-                result.State = InstallState.NoLoader;
-            } else if (environment.Copies.Any(IsNewer)) {
+            if (environment.Copies.Any(IsNewer)) {
                 result.State = InstallState.IncompatibleNewer;
             } else if (installed == null) {
                 result.State = InstallState.NotInstalled;
@@ -195,7 +187,7 @@ namespace BhudLens.Install {
             RefreshCore();
 
             if (this.TargetPath == null) {
-                message = "Neither Raidcore Nexus nor ArcDps was found in the Guild Wars 2 directory.";
+                message = "Raidcore Nexus was not found in the Guild Wars 2 directory.";
                 return false;
             }
 
@@ -230,15 +222,13 @@ namespace BhudLens.Install {
 
             message = restart
                 ? "Done. Restart Guild Wars 2 to load the new addon."
-                : this.Loader == AddonLoader.Nexus
-                    ? "Installed. Enable BhudLens in the Nexus addon library, or restart Guild Wars 2."
-                    : "Installed. Restart Guild Wars 2 for ArcDps to load BhudLens.";
+                : "Installed. Enable BhudLens in the Nexus addon library, or restart Guild Wars 2.";
 
             return true;
         }
 
         // A loaded DLL can't be overwritten but can be renamed, so the running copy is moved aside to a name
-        // neither loader picks up and the new one takes its place. Returns whether a loaded copy was replaced.
+        // no loader picks up and the new one takes its place. Returns whether a loaded copy was replaced.
         private bool WriteAddon(string targetPath) {
             try {
                 File.Copy(_bundledPath, targetPath, true);
