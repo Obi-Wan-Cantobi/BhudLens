@@ -9,20 +9,18 @@ permissions: {}
 
 jobs:
   hand-edited:
-    if: github.event_name == 'pull_request' || github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - name: Check the bundled addon wasn't changed by hand
-        env:
-          BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+      - name: Check the bundled addon is the last one the addon workflow committed
         run: |
-          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then exit 0; fi
-          if git diff --quiet "$BEFORE" HEAD -- BhudLens-Module/ref/BhudLens.dll; then exit 0; fi
-          echo "::error::BhudLens-Module/ref/BhudLens.dll was changed by hand (local Debug builds rewrite it). Revert it with: git checkout origin/main -- BhudLens-Module/ref/BhudLens.dll. The addon workflow updates it when you release the addon."
+          path=BhudLens-Module/ref/BhudLens.dll
+          released=$(git log -1 --full-history --format=%H --author='github-actions\[bot\]' -- "$path")
+          if [ -z "$released" ] || git diff --quiet "$released" HEAD -- "$path"; then exit 0; fi
+          echo "::error::$path differs from the one the addon workflow committed in ${released:0:7} (a local build was probably committed). Restore it with: git checkout $released -- $path"
           exit 1
 
   ipc-match:

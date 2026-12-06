@@ -46,7 +46,20 @@
   <Target Name="BuildAddon" BeforeTargets="BeforeBuild" Condition="'$(BuildAddon)' == 'true'">
     <Exec Condition="!Exists('$(AddonBuildDir)\CMakeCache.txt')" Command="&quot;$(CMakeExe)&quot; -S &quot;$(AddonSourceDir)&quot; -B &quot;$(AddonBuildDir)&quot; -A x64" />
     <Exec Command="&quot;$(CMakeExe)&quot; --build &quot;$(AddonBuildDir)&quot; --config $(AddonConfiguration)" />
-    <Copy SourceFiles="$(AddonBuildDir)\$(AddonConfiguration)\BhudLens.dll" DestinationFolder="$(MSBuildProjectDirectory)\ref" />
+  </Target>
+
+  <!-- Local builds bundle the addon they just built without touching ref/BhudLens.dll, which only the addon release
+       workflow commits: the .bhm BlishHUD packed is repacked with the local addon in its place. -->
+  <Target Name="BundleLocalAddon" AfterTargets="BuildBlishHUDModule" Condition="'$(BuildAddon)' == 'true'">
+    <Copy SourceFiles="$(AddonBuildDir)\$(AddonConfiguration)\BhudLens.dll" DestinationFolder="$(OutDir)ref" />
+
+    <ItemGroup>
+      <LocalModuleFiles Include="$(OutDir)**" Exclude="$(BlishHUDModuleFilePath);$(BlishHUDModuleTempPath)\**" />
+    </ItemGroup>
+
+    <Copy SourceFiles="@(LocalModuleFiles)" DestinationFolder="$(BlishHUDModuleTempPath)\%(RecursiveDir)" />
+    <ZipDirectory SourceDirectory="$(BlishHUDModuleTempPath)" DestinationFile="$(BlishHUDModuleFilePath)" Overwrite="true" />
+    <RemoveDir Directories="$(BlishHUDModuleTempPath)" />
   </Target>
 
 </Project>
