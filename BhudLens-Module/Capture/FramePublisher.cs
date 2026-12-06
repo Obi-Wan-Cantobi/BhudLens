@@ -31,7 +31,7 @@ namespace BhudLens.Capture {
             }
         }
 
-        public void PublishWorld(GraphicsDevice graphicsDevice, RenderTarget2D target, MumbleCamera camera, Func<D3D11.Texture2D, bool> writeDepth) {
+        public void PublishWorld(GraphicsDevice graphicsDevice, RenderTarget2D target, MumbleCamera camera, Func<D3D11.RenderTargetView, bool> writeDepth) {
             var texture = BlishInternals.GetTexture(target);
             if (texture == null) return;
 
@@ -42,7 +42,7 @@ namespace BhudLens.Capture {
             Volatile.Write(ref _block.GetLayer(IpcConstants.LAYER_WORLD)->Valid, 0u);
         }
 
-        private void Publish(int layerIndex, GraphicsDevice graphicsDevice, D3D11.Texture2D source, MumbleCamera? camera, Func<D3D11.Texture2D, bool> writeDepth = null) {
+        private void Publish(int layerIndex, GraphicsDevice graphicsDevice, D3D11.Texture2D source, MumbleCamera? camera, Func<D3D11.RenderTargetView, bool> writeDepth = null) {
             if (_failed) return;
 
             var device  = BlishInternals.GetDevice(graphicsDevice);

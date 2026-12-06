@@ -16,6 +16,8 @@ namespace BhudLens.Interop {
         private static readonly FieldInfo _dirtyField     = typeof(GraphicsDevice).GetField("_depthStencilStateDirty",     INSTANCE_FLAGS);
         private static readonly FieldInfo _nativeField    = typeof(DepthStencilState).GetField("_state",                   INSTANCE_FLAGS);
 
+        private static readonly object Dirty = true;
+
         public static bool IsSupported => _depthReadField != null && _dirtyField != null && _nativeField != null;
 
         private D3D11.Device            _device;
@@ -35,14 +37,14 @@ namespace BhudLens.Interop {
             _original   = _nativeField.GetValue(state);
 
             _nativeField.SetValue(state, _writing);
-            _dirtyField.SetValue(graphicsDevice, true);
+            _dirtyField.SetValue(graphicsDevice, Dirty);
         }
 
         public void Disable(GraphicsDevice graphicsDevice) {
             if (_overridden == null) return;
 
             _nativeField.SetValue(_overridden, _original);
-            _dirtyField.SetValue(graphicsDevice, true);
+            _dirtyField.SetValue(graphicsDevice, Dirty);
 
             _overridden = null;
             _original   = null;

@@ -50,9 +50,13 @@ namespace BhudLens.Capture {
         private D3D11Texture2D     _copy;
         private ShaderResourceView _copyView;
 
+        private DepthStencilView     _sourceView;
+        private D3D11Texture2D       _source;
+        private Texture2DDescription _sourceDesc;
+
         private bool _failed;
 
-        public bool Capture(GraphicsDevice graphicsDevice, RenderTarget2D target, D3D11Texture2D output, float nearPlane, float farPlane) {
+        public bool Capture(GraphicsDevice graphicsDevice, RenderTarget2D target, RenderTargetView output, float nearPlane, float farPlane) {
             if (_failed) return false;
 
             try {
@@ -64,36 +68,34 @@ namespace BhudLens.Capture {
 
                 if (!EnsureResources(device)) return false;
 
-                using (var resource = depthView.Resource)
-                using (var depth = resource.QueryInterface<D3D11Texture2D>()) {
-                    var desc = depth.Description;
-                    bool multisampled = desc.SampleDescription.Count > 1;
+                EnsureSource(depthView);
 
-                    EnsureCopy(desc);
-                    context.CopyResource(depth, _copy);
+                var  desc         = _sourceDesc;
+                bool multisampled = desc.SampleDescription.Count > 1;
 
-                    var constants = new ContentDepthConstants() { NearPlane = nearPlane, FarPlane = farPlane };
-                    context.UpdateSubresource(ref constants, _constants);
+                EnsureCopy(desc);
+                context.CopyResource(_source, _copy);
 
-                    using (var outputView = new RenderTargetView(device, output))
-                    using (new D3DStateBackup(context)) {
-                        context.OutputMerger.SetRenderTargets((DepthStencilView)null, outputView);
-                        context.Rasterizer.SetViewport(0, 0, desc.Width, desc.Height);
-                        context.Rasterizer.State = _rasterizerState;
-                        context.OutputMerger.SetBlendState(_blendState);
-                        context.OutputMerger.SetDepthStencilState(_depthState);
-                        context.InputAssembler.InputLayout       = null;
-                        context.InputAssembler.PrimitiveTopology = PrimitiveTopology.TriangleList;
-                        context.VertexShader.Set(_vertexShader);
-                        context.GeometryShader.Set(null);
-                        context.PixelShader.Set(multisampled ? _multisampledShader : _singleShader);
-                        context.PixelShader.SetShaderResource(multisampled ? 0 : 1, _copyView);
-                        context.PixelShader.SetConstantBuffer(0, _constants);
+                var constants = new ContentDepthConstants() { NearPlane = nearPlane, FarPlane = farPlane };
+                context.UpdateSubresource(ref constants, _constants);
 
-                        context.Draw(3, 0);
+                using (new D3DStateBackup(context)) {
+                    context.OutputMerger.SetRenderTargets((DepthStencilView)null, output);
+                    context.Rasterizer.SetViewport(0, 0, desc.Width, desc.Height);
+                    context.Rasterizer.State = _rasterizerState;
+                    context.OutputMerger.SetBlendState(_blendState);
+                    context.OutputMerger.SetDepthStencilState(_depthState);
+                    context.InputAssembler.InputLayout       = null;
+                    context.InputAssembler.PrimitiveTopology = PrimitiveTopology.TriangleList;
+                    context.VertexShader.Set(_vertexShader);
+                    context.GeometryShader.Set(null);
+                    context.PixelShader.Set(multisampled ? _multisampledShader : _singleShader);
+                    context.PixelShader.SetShaderResource(multisampled ? 0 : 1, _copyView);
+                    context.PixelShader.SetConstantBuffer(0, _constants);
 
-                        context.PixelShader.SetShaderResource(multisampled ? 0 : 1, null);
-                    }
+                    context.Draw(3, 0);
+
+                    context.PixelShader.SetShaderResource(multisampled ? 0 : 1, null);
                 }
 
                 return true;
@@ -102,6 +104,20 @@ namespace BhudLens.Capture {
                 Logger.Warn(ex, "Failed to capture the world layer's depth. Camera correction falls back to the game's depth until BhudLens is reloaded.");
                 return false;
             }
+        }
+
+        // The world target's depth view only changes when the target is recreated.
+        private void EnsureSource(DepthStencilView depthView) {
+            if (ReferenceEquals(depthView, _sourceView) && _source != null) return;
+
+            _source?.Dispose();
+
+            using (var resource = depthView.Resource) {
+                _source = resource.QueryInterface<D3D11Texture2D>();
+            }
+
+            _sourceView = depthView;
+            _sourceDesc = _source.Description;
         }
 
         private void EnsureCopy(Texture2DDescription depth) {
@@ -163,6 +179,10 @@ namespace BhudLens.Capture {
         }
 
         private void ReleaseResources() {
+            _source?.Dispose();
+            _source     = null;
+            _sourceView = null;
+
             _copyView?.Dispose();
             _copy?.Dispose();
             _vertexShader?.Dispose();

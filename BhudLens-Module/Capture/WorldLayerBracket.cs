@@ -1,5 +1,8 @@
 using System;
+using System.Collections;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using Blish_HUD;
 using Blish_HUD.Entities;
@@ -34,8 +37,21 @@ namespace BhudLens.Capture {
 
         }
 
+        private const BindingFlags INSTANCE_FLAGS = BindingFlags.Instance | BindingFlags.NonPublic;
+
+        // Blish HUD 1.3.1+ sorts into reused buffers each frame, so the depth pass replays that order; older versions only
+        // expose the entity collection, which is copied into a reused buffer instead of World.Entities' new array.
+        private static readonly FieldInfo _blishBufferField = typeof(World).GetField("_entityBuffer", INSTANCE_FLAGS);
+        private static readonly FieldInfo _blishCountField  = typeof(World).GetField("_entityCount",  INSTANCE_FLAGS);
+        private static readonly FieldInfo _blishOrderField  = typeof(World).GetField("_renderOrder",  INSTANCE_FLAGS);
+        private static readonly FieldInfo _entitiesField    = typeof(World).GetField("_entities",     INSTANCE_FLAGS);
+
         private readonly BracketEntity  _begin;
         private readonly BracketEntity  _end;
+
+        private readonly Func<SharpDX.Direct3D11.RenderTargetView, bool> _writeDepth;
+
+        private GraphicsDevice _graphicsDevice;
 
         private const string OVERLAY_TEXT_KEY = "BhudLens.WorldPasses";
         private const string NOT_DRAWN        = "BhudLens World Pass: not drawn";
@@ -80,6 +96,7 @@ namespace BhudLens.Capture {
         public WorldLayerBracket() {
             _begin     = new BracketEntity(float.PositiveInfinity, Begin);
             _end       = new BracketEntity(float.NaN,              End);
+            _writeDepth = WriteDepth;
 
             GameService.Graphics.World.AddEntities(new IEntity[] { _begin, _end });
             GameService.Debug.OverlayTexts.TryAdd(OVERLAY_TEXT_KEY, _ => Stopwatch.GetTimestamp() - _timedSince > 2 * Stopwatch.Frequency ? NOT_DRAWN : _timing);
@@ -151,11 +168,16 @@ namespace BhudLens.Capture {
             graphicsDevice.SetRenderTarget(null);
             graphicsDevice.Clear(Color.Transparent);
 
-            var playerCamera = GameService.Gw2Mumble.PlayerCamera;
-
-            this.Publisher?.PublishWorld(graphicsDevice, _target, _camera, capture == null ? null : (Func<SharpDX.Direct3D11.Texture2D, bool>)(output => capture.Capture(graphicsDevice, _target, output, playerCamera.NearPlaneRenderDistance, playerCamera.FarPlaneRenderDistance)));
+            _graphicsDevice = graphicsDevice;
+            this.Publisher?.PublishWorld(graphicsDevice, _target, _camera, capture == null ? null : _writeDepth);
+            _graphicsDevice = null;
 
             this.RenderedThisFrame = true;
+        }
+
+        private bool WriteDepth(SharpDX.Direct3D11.RenderTargetView output) {
+            var playerCamera = GameService.Gw2Mumble.PlayerCamera;
+            return this.DepthCapture?.Capture(_graphicsDevice, _target, output, playerCamera.NearPlaneRenderDistance, playerCamera.FarPlaneRenderDistance) ?? false;
         }
 
         private void RenderDepth(GraphicsDevice graphicsDevice, ICamera camera) {
@@ -164,7 +186,6 @@ namespace BhudLens.Capture {
             if (depthWrites == null || depthView == null) return;
 
             var world = GameService.Graphics.World;
-            int count = SortEntities(world);
 
             // MonoGame only binds targets in SetRenderTarget, so the depth stays bound alone until End rebinds the backbuffer.
             BlishInternals.GetContext(graphicsDevice).OutputMerger.SetRenderTargets(depthView, Array.Empty<SharpDX.Direct3D11.RenderTargetView>());
@@ -177,36 +198,70 @@ namespace BhudLens.Capture {
             depthWrites.Enable(graphicsDevice);
 
             try {
-                for (int i = 0; i < count; i++) {
-                    _entities[StableSortKey.GetIndex(_drawOrder[i])].Render(graphicsDevice, world, camera);
+                if (_blishOrderField?.GetValue(world) is ulong[] order
+                 && _blishBufferField?.GetValue(world) is IEntity[] buffer
+                 && _blishCountField?.GetValue(world) is int count) {
+                    RenderEntities(graphicsDevice, world, camera, buffer, order, count);
+                } else {
+                    int sorted = SortEntities(world);
+                    RenderEntities(graphicsDevice, world, camera, _entities, _drawOrder, sorted);
+                    Array.Clear(_entities, 0, sorted);
                 }
             } finally {
                 depthWrites.Disable(graphicsDevice);
-                Array.Clear(_entities, 0, count);
             }
         }
 
-        // Same order as World.Render, reusing buffers so the depth pass doesn't allocate beyond World.Entities' copy.
+        private void RenderEntities(GraphicsDevice graphicsDevice, World world, ICamera camera, IEntity[] entities, ulong[] order, int count) {
+            int rendered = 0;
+
+            count = Math.Min(count, order.Length);
+
+            for (int i = 0; i < count; i++) {
+                int index = StableSortKey.GetIndex(order[i]);
+                if ((uint)index >= (uint)entities.Length) continue;
+
+                var entity = entities[index];
+                if (entity == null || entity == _begin || entity == _end) continue;
+
+                entity.Render(graphicsDevice, world, camera);
+                rendered++;
+            }
+
+            _depthCount = rendered;
+        }
+
+        // Same order as World.Render.
         private int SortEntities(World world) {
             int count = 0;
 
-            foreach (var entity in world.Entities) {
-                if (entity == _begin || entity == _end) continue;
-
-                if (count == _entities.Length) {
-                    Array.Resize(ref _entities, count + count / 4 + 16);
-                    Array.Resize(ref _drawOrder, _entities.Length);
+            if (_entitiesField?.GetValue(world) is ICollection<IEntity> collection && collection is ICollection synchronized) {
+                lock (synchronized.SyncRoot) {
+                    count = collection.Count;
+                    EnsureCapacity(count);
+                    collection.CopyTo(_entities, 0);
                 }
+            } else {
+                foreach (var entity in world.Entities) {
+                    EnsureCapacity(count + 1);
+                    _entities[count++] = entity;
+                }
+            }
 
-                _entities[count]  = entity;
-                _drawOrder[count] = StableSortKey.Descending(entity.DrawOrder, count);
-                count++;
+            for (int i = 0; i < count; i++) {
+                _drawOrder[i] = StableSortKey.Descending(_entities[i].DrawOrder, i);
             }
 
             Array.Sort(_drawOrder, 0, count);
 
-            _depthCount = count;
             return count;
+        }
+
+        private void EnsureCapacity(int count) {
+            if (count <= _entities.Length) return;
+
+            Array.Resize(ref _entities,  count + count / 4 + 16);
+            Array.Resize(ref _drawOrder, _entities.Length);
         }
 
         private void UpdateTiming() {

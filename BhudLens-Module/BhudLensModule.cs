@@ -65,8 +65,8 @@ namespace BhudLens {
         private bool _realTimeAvailable;
         private bool _unsupportedGpu;
 
-        private string _lastStatus;
-        private string _lastSettingsState;
+        private StatusInputs? _lastStatus;
+        private int    _lastSettingsState = -1;
 
         [ImportingConstructor]
         public BhudLensModule([Import("ModuleParameters")] ModuleParameters moduleParameters) : base(moduleParameters) { /* NOOP */ }
@@ -230,7 +230,10 @@ namespace BhudLens {
 
         // Blish HUD applies a disabled setting when its view is built, so the settings are rebuilt when availability changes.
         private void UpdateSettingsState() {
-            string state = $"{_goodRenderAvailable}{this.IsWorldLayerSplit}{this.IsOcclusionAvailable}{_realTimeAvailable}";
+            int state = (_goodRenderAvailable       ? 1 : 0)
+                      | (this.IsWorldLayerSplit    ? 2 : 0)
+                      | (this.IsOcclusionAvailable ? 4 : 0)
+                      | (_realTimeAvailable        ? 8 : 0);
             if (state == _lastSettingsState) return;
 
             _lastSettingsState = state;
@@ -458,15 +461,59 @@ namespace BhudLens {
             return new FeatureStatus(NAME, IndicatorState.Active, "Blish HUD is drawn inside Guild Wars 2.");
         }
 
-        private void UpdateStatus() {
-            var builder = new System.Text.StringBuilder(GetInstallAction().ToString()).Append(_unsupportedGpu);
+        // Everything the settings view's status shows is derived from these, so it only refreshes when one changes.
+        private readonly struct StatusInputs : IEquatable<StatusInputs> {
 
-            foreach (var feature in GetFeatureStatuses()) {
-                builder.Append(feature.State).Append(feature.Details);
+            public readonly InstallAction Action;
+            public readonly bool          UnsupportedGpu;
+            public readonly bool          HasBlock;
+            public readonly bool          Connected;
+            public readonly uint          MismatchedVersion;
+            public readonly uint          AddonVersion;
+            public readonly AddonHost     AddonHost;
+            public readonly bool          Enabled;
+            public readonly bool          Hidden;
+            public readonly bool          GoodRender;
+            public readonly bool          RealTime;
+            public readonly bool          RealTimeEnabled;
+
+            public StatusInputs(BhudLensModule module) {
+                var block = module._block;
+
+                this.Action            = module.GetInstallAction();
+                this.UnsupportedGpu    = module._unsupportedGpu;
+                this.HasBlock          = block != null;
+                this.Connected         = block != null && block.IsAddonAlive;
+                this.MismatchedVersion = module._mismatchedVersion;
+                this.AddonVersion      = this.Connected ? block.AddonVersion : 0;
+                this.AddonHost         = block?.AddonHost ?? default;
+                this.Enabled           = module._enabledSetting.Value;
+                this.Hidden            = module._visibility.IsHidden;
+                this.GoodRender        = module._goodRenderAvailable;
+                this.RealTime          = module._realTimeAvailable;
+                this.RealTimeEnabled   = module._realTimeSetting.Value;
             }
 
-            string status = builder.ToString();
-            if (status == _lastStatus) return;
+            public bool Equals(StatusInputs other) {
+                return this.Action            == other.Action
+                    && this.UnsupportedGpu    == other.UnsupportedGpu
+                    && this.HasBlock          == other.HasBlock
+                    && this.Connected         == other.Connected
+                    && this.MismatchedVersion == other.MismatchedVersion
+                    && this.AddonVersion      == other.AddonVersion
+                    && this.AddonHost         == other.AddonHost
+                    && this.Enabled           == other.Enabled
+                    && this.Hidden            == other.Hidden
+                    && this.GoodRender        == other.GoodRender
+                    && this.RealTime          == other.RealTime
+                    && this.RealTimeEnabled   == other.RealTimeEnabled;
+            }
+
+        }
+
+        private void UpdateStatus() {
+            var status = new StatusInputs(this);
+            if (_lastStatus.HasValue && _lastStatus.Value.Equals(status)) return;
 
             _lastStatus = status;
             this.StatusChanged?.Invoke();

@@ -15,6 +15,7 @@ namespace BhudLens.Capture {
 
         private readonly D3D11Texture2D[] _depthTextures = new D3D11Texture2D[IpcConstants.RING_SIZE];
         private readonly KeyedMutex[]     _depthMutexes  = new KeyedMutex[IpcConstants.RING_SIZE];
+        private readonly RenderTargetView[] _depthViews  = new RenderTargetView[IpcConstants.RING_SIZE];
 
         public int    Width  { get; private set; }
         public int    Height { get; private set; }
@@ -61,6 +62,7 @@ namespace BhudLens.Capture {
 
                     _depthTextures[i] = new D3D11Texture2D(device, depthDesc);
                     _depthMutexes[i]  = _depthTextures[i].QueryInterface<KeyedMutex>();
+                    _depthViews[i]    = new RenderTargetView(device, _depthTextures[i]);
 
                     using (var resource = _depthTextures[i].QueryInterface<DXGIResource>()) {
                         Volatile.Write(ref layer->DepthHandles[i], (ulong)resource.SharedHandle.ToInt64());
@@ -81,7 +83,7 @@ namespace BhudLens.Capture {
             Volatile.Write(ref layer->Format, (uint)format);
         }
 
-        public bool Publish(DeviceContext context, D3D11Texture2D source, bool multisampled, LayerBlock* layer, int reading, MumbleCamera? camera, Func<D3D11Texture2D, bool> writeDepth = null) {
+        public bool Publish(DeviceContext context, D3D11Texture2D source, bool multisampled, LayerBlock* layer, int reading, MumbleCamera? camera, Func<RenderTargetView, bool> writeDepth = null) {
             if (_textures[0] == null) return false;
 
             int latest = Volatile.Read(ref layer->Latest);
@@ -102,7 +104,7 @@ namespace BhudLens.Capture {
                 _mutexes[index].Release(0);
 
                 if (_depthTextures[index] != null && writeDepth != null && _depthMutexes[index].Acquire(0, 0).Code == 0) {
-                    writeDepth(_depthTextures[index]);
+                    writeDepth(_depthViews[index]);
                     _depthMutexes[index].Release(0);
                 }
 
@@ -127,12 +129,14 @@ namespace BhudLens.Capture {
             for (int i = 0; i < IpcConstants.RING_SIZE; i++) {
                 _mutexes[i]?.Dispose();
                 _textures[i]?.Dispose();
+                _depthViews[i]?.Dispose();
                 _depthMutexes[i]?.Dispose();
                 _depthTextures[i]?.Dispose();
 
                 _mutexes[i]       = null;
                 _textures[i]      = null;
                 _depthMutexes[i]  = null;
+                _depthViews[i]    = null;
                 _depthTextures[i] = null;
             }
 
