@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(BhudLens VERSION 0.1.0 LANGUAGES CXX RC)
+project(BhudLens VERSION 0.1.1 LANGUAGES CXX RC)
 
 if (NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "BhudLens must be built for x64.")
